@@ -34,6 +34,7 @@ public class AsyncReservationService {
     }
 
     private static final DefaultRedisScript<String> ADMIT=script("reserve",String.class);
+    private static final DefaultRedisScript<Long> RELEASE=script("calendar_release",Long.class);
     private static final DefaultRedisScript<Long> INIT=script("reserve_init",Long.class);
     private static final DefaultRedisScript<Long> ACK=script("reserve_ack",Long.class);
     private static final DefaultRedisScript<List> DUE_SCRIPT=script("reserve_due",List.class);
@@ -61,6 +62,11 @@ public class AsyncReservationService {
         redis.delete(keys(change.lesson()).get(0));
     }
 
+    @org.springframework.context.event.EventListener
+    public void release(ReservationTransactionService.CalendarReleased event) {
+        redis.execute(RELEASE,List.of(),""+event.user(),""+event.lesson(),"");
+    }
+
     public record Ticket(String status,String requestId) {}
 
     public Ticket submit(long user,long lesson) {
@@ -78,7 +84,7 @@ public class AsyncReservationService {
                     });
                     refills.remove(lesson,loaded);
                 }
-                case "CLOSED" -> throw new ResponseStatusException(CONFLICT);
+                case "OVERLAP","CLOSED" -> throw new ResponseStatusException(CONFLICT);
                 case "ACTIVE" -> { return new Ticket("ACTIVE",null); }
                 default -> {
                     String[] parts=answer.split(":");
@@ -93,7 +99,7 @@ public class AsyncReservationService {
         var slot=lessons.lockForReservation(lesson);
         if(slot==null) throw new ResponseStatusException(NOT_FOUND);
         if(Boolean.TRUE.equals(redis.hasKey(keys.get(0)))) return;
-        var args=new ArrayList<>(List.of(""+slot.starts(),""+repository.available(lesson)));
+        var args=new ArrayList<>(List.of(""+slot.starts(),""+repository.available(lesson),""+slot.minutes()));
         args.addAll(db.queryForList("SELECT athlete_id FROM booking WHERE lesson_id=? AND active=1",String.class,lesson));
         redis.execute(INIT,keys,args.toArray());
     }
@@ -137,6 +143,13 @@ public class AsyncReservationService {
             return rows;
         });
         if(!batch.isEmpty()) {
+            // Include committed replays. Do not acknowledge if cleanup fails.
+            var ids=batch.stream().map(row->row.substring(row.lastIndexOf(':')+1)).toList();
+            String params=String.join(",",Collections.nCopies(ids.size(),"?"));
+            db.query("SELECT athlete_id,request_id FROM reservation_result WHERE outcome IN ('CONFLICT','CLOSED') "
+                    +"AND request_id IN ("+params+")",rs->{
+                redis.execute(RELEASE,List.of(),rs.getString(1),""+lesson,rs.getString(2));
+            },ids.toArray());
             var args=new ArrayList<>(List.of(""+lesson,""+System.currentTimeMillis()));
             args.addAll(batch);
             redis.execute(ACK,keys,args.toArray());

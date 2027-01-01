@@ -109,6 +109,11 @@ public class ReservationRepository {
                 Long.class,lesson,now);
     }
 
+    public List<Long> waitingUsers(long lesson) {
+        return db.queryForList("SELECT athlete_id FROM booking WHERE lesson_id=? AND state='WAITING'",
+                Long.class,lesson);
+    }
+
     public void closeWaiting(long lesson) {
         db.update("UPDATE booking SET state='CANCELLED',active=NULL WHERE lesson_id=? AND state='WAITING'",lesson);
     }

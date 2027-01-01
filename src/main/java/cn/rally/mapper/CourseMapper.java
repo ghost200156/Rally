@@ -11,9 +11,9 @@ public interface CourseMapper {
     @Select("SELECT id,venue_id,title,sport,coach,minutes,photo,starts,capacity,remaining FROM lesson ORDER BY starts,id")
     List<Course> list();
 
-    record Slot(long starts,int remaining) {}
+    record Slot(long starts,int remaining,int minutes) {}
 
-    @Select("SELECT starts,remaining FROM lesson WHERE id=#{id} FOR UPDATE")
+    @Select("SELECT starts,remaining,minutes FROM lesson WHERE id=#{id} FOR UPDATE")
     Slot lockForReservation(long id);
 
     @Select("SELECT starts FROM lesson WHERE id=#{id} FOR UPDATE")

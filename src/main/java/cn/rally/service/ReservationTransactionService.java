@@ -68,6 +68,7 @@ public class ReservationTransactionService {
         return conflicts;
     }
 
+    public record CalendarReleased(long user,long lesson) {}
     public record InventoryChanged(long lesson) {}
 
     public void change(long user,long id,boolean confirm) {
@@ -99,7 +100,11 @@ public class ReservationTransactionService {
     private boolean releaseExpired(long lesson,long start,long now) {
         var expired=repository.expired(lesson,now);
         for(long id:expired) cancel(id,lesson,start,now,false);
-        if(start<=now) repository.closeWaiting(lesson);
+        if(start<=now) {
+            for(long user:repository.waitingUsers(lesson))
+                events.publishEvent(new CalendarReleased(user,lesson));
+            repository.closeWaiting(lesson);
+        }
         return !expired.isEmpty();
     }
 
@@ -128,6 +133,7 @@ public class ReservationTransactionService {
     private void cancel(long id,long lesson,long start,long now,boolean waiting) {
         int changed=repository.cancel(id);
         if(changed==0) return;
+        events.publishEvent(new CalendarReleased(repository.owner(id),lesson));
         events.publishEvent(new InventoryChanged(lesson));
         if(waiting) return;
         var next=repository.firstWaiting(lesson);
