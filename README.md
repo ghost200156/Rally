@@ -64,7 +64,16 @@
 
 [场馆二级缓存实现](src/main/java/cn/rally/component/cache/VenueCache.java)
 
-### 滑动窗口限流
+### 基于 Spring AOP 和自定义注解实现滑动窗口限流
+
+我把限流规则放在[抢课接口](src/main/java/cn/rally/controller/ReservationController.java)上，预约服务只处理业务。每个接口可以通过 [@RateLimit](src/main/java/cn/rally/annotation/RateLimit.java) 声明窗口长度、用户和 IP 的额度。不同接口使用不同的 scope 就能隔离计数。
+
+```java
+@RateLimit(scope="reserve",windowMs=1000,perUser=5,perIp=120)
+```
+
+在 cluster 模式下，Spring MVC 先解析会话身份，AOP 前置通知再读取 uid 和请求来源 IP，调用 Lua 判断是否放行。超限时直接返回 HTTP 429，抢课逻辑不会执行。
+
 
 开抢后，请求从刷新首页变成了连续点击抢课。按钮置灰只能限制当前页面，用户可以同时打开多个页面，所以后端也需要控制请求频率。
 

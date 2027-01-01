@@ -1,5 +1,6 @@
 package cn.rally.controller;
 
+import cn.rally.annotation.RateLimit;
 import cn.rally.service.ReservationService;
 import cn.rally.service.AsyncReservationService.Ticket;
 import org.springframework.http.ResponseEntity;
@@ -27,7 +28,8 @@ public class ReservationController {
     }
 
     @PostMapping("/reserve/{lesson}")
-    ResponseEntity<Ticket> reserve(@ModelAttribute("uid") long user,@PathVariable long lesson) {
+    @RateLimit(scope="reserve",windowMs=1000,perUser=5,perIp=120)
+    public ResponseEntity<Ticket> reserve(@ModelAttribute("uid") long user,@PathVariable long lesson) {
         var ticket=service.reserve(user,lesson);
         if(ticket==null || ticket.requestId()==null) return ResponseEntity.ok(ticket);
         return ResponseEntity.accepted().body(ticket);

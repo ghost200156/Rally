@@ -1,6 +1,5 @@
 package cn.rally.service;
 
-import cn.rally.component.RedisRateLimiter;
 import cn.rally.component.batch.ReservationBatchCoordinator;
 import cn.rally.repository.ReservationRepository;
 import cn.rally.vo.ReservationView;
@@ -13,21 +12,18 @@ public class ReservationService {
     private final ReservationRepository repository;
     private final ReservationBatchCoordinator queue;
     private final ReservationTransactionService transactions;
-    private final Optional<RedisRateLimiter> limiter;
     private final Optional<AsyncReservationService> async;
 
-    public ReservationService(ReservationRepository repository, ReservationBatchCoordinator queue, ReservationTransactionService transactions, Optional<RedisRateLimiter> limiter, Optional<AsyncReservationService> async) {
+    public ReservationService(ReservationRepository repository, ReservationBatchCoordinator queue, ReservationTransactionService transactions, Optional<AsyncReservationService> async) {
         this.async=async;
         this.repository=repository;
         this.queue=queue;
         this.transactions=transactions;
-        this.limiter=limiter;
     }
 
     public List<ReservationView> list(long user) { return repository.findByUser(user); }
 
     public AsyncReservationService.Ticket reserve(long user,long lesson) {
-        limiter.ifPresent(l->l.limit(user));
         if(async.isPresent()) return async.get().submit(user,lesson);
         queue.reserve(user,lesson);
         return null;
