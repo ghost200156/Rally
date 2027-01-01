@@ -1,6 +1,8 @@
 package cn.rally.component.cache;
 
 import cn.rally.mapper.HomeMapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import cn.rally.vo.VenueView;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,6 +26,8 @@ public class VenueCache {
     private final RedissonClient locks;
     private final ObjectMapper json;
     private final HomeMapper mapper;
+    private final Cache<String,List<VenueView>> local=Caffeine.newBuilder()
+            .maximumSize(1).expireAfterWrite(Duration.ofSeconds(5)).build();
 
     public VenueCache(StringRedisTemplate redis, RedissonClient locks, ObjectMapper json, HomeMapper mapper) {
         this.redis=redis;
@@ -34,6 +38,16 @@ public class VenueCache {
 
     public List<VenueView> venues(double lng,double lat) {
         String key="rally:venues";
+        var data=local.get(key,this::loadCatalog);
+        var results=redis.opsForGeo().radius(key+":geo",new Circle(new Point(lng,lat),new Distance(25,Metrics.KILOMETERS)),
+                RedisGeoCommands.GeoRadiusCommandArgs.newGeoRadiusArgs().includeDistance().sortAscending());
+        var distances=new java.util.HashMap<String,Double>();
+        if(results!=null) for(var result:results)
+            distances.put(result.getContent().getName(),result.getDistance().getValue());
+        return data.stream().map(v->v.withDistance(distances.get(Long.toString(v.id())))).toList();
+    }
+
+    private List<VenueView> loadCatalog(String key) {
         var lock=locks.getLock(key+":fill");
         try {
             String raw=redis.opsForValue().get(key);
@@ -47,13 +61,7 @@ public class VenueCache {
                     redis.opsForValue().set(key,raw,Duration.ofSeconds(ThreadLocalRandom.current().nextInt(240,360)));
                 }
             }
-            List<VenueView> data=json.readValue(raw,new TypeReference<>(){});
-            var results=redis.opsForGeo().radius(key+":geo",new Circle(new Point(lng,lat),new Distance(25,Metrics.KILOMETERS)),
-                    RedisGeoCommands.GeoRadiusCommandArgs.newGeoRadiusArgs().includeDistance().sortAscending());
-            var distances=new java.util.HashMap<String,Double>();
-            if(results!=null) for(var result:results)
-                distances.put(result.getContent().getName(),result.getDistance().getValue());
-            return data.stream().map(v->v.withDistance(distances.get(Long.toString(v.id())))).toList();
+            return List.copyOf(json.readValue(raw,new TypeReference<List<VenueView>>(){}));
         } catch(java.io.IOException ex) {
             redis.delete(key);
             return mapper.venues();

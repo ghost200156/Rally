@@ -13,16 +13,19 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("cluster")
 public class RedisRateLimiter {
     private final StringRedisTemplate redis;
+    private final jakarta.servlet.http.HttpServletRequest request;
     private final DefaultRedisScript<Long> limit=new DefaultRedisScript<>();
 
-    RedisRateLimiter(StringRedisTemplate redis) {
+    RedisRateLimiter(StringRedisTemplate redis,jakarta.servlet.http.HttpServletRequest request) {
+        this.request=request;
         this.redis=redis;
         limit.setLocation(new ClassPathResource("lua/rate_limit.lua"));
         limit.setResultType(Long.class);
     }
 
     public void limit(long user) {
-        Long n=redis.execute(limit,List.of("rally:limit:"+user));
-        if(n==null || n>5) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"请稍后重试");
+        Long n=redis.execute(limit,List.of("rally:window:user:"+user,"rally:window:ip:"+request.getRemoteAddr()),
+                java.util.UUID.randomUUID().toString(),"1000","5","120");
+        if(n==null || n!=1) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"请稍后重试");
     }
 }
