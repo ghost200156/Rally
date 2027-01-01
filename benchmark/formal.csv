@@ -1,0 +1,4 @@
+label,count,failed,p50_ms,p95_ms,p99_ms,max_ms,window_s,requests_per_second
+session,64,0,9,58,58,58,1.818,35.2
+reserve,64,0,167,303,338,338,0.351,182.34
+home,3200,0,102,220,298,395,6.055,528.49

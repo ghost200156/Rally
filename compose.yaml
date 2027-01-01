@@ -1,0 +1,48 @@
+name: rally
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: rally
+      MYSQL_USER: rally
+      MYSQL_PASSWORD: ${RALLY_PASSWORD:?set RALLY_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_INITDB_SKIP_TZINFO: "1"
+    ports: ["127.0.0.1:13316:3306"]
+    volumes:
+      - db:/var/lib/mysql
+      - ./src/main/resources/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./src/main/resources/data.sql:/docker-entrypoint-initdb.d/02-data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL","MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -urally rally -e 'SELECT count(*) FROM lesson'"]
+      interval: 5s
+      retries: 120
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:16389:6379"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+  namesrv:
+    image: eclipse-temurin:8-jre
+    working_dir: /mq
+    volumes: ["./target/broker/rocketmq-all-5.3.2-bin-release:/mq:ro"]
+    environment:
+      ROCKETMQ_HOME: /mq
+    command: ["java","-Xms64m","-Xmx192m","-cp","conf:lib/*","org.apache.rocketmq.namesrv.NamesrvStartup"]
+  broker:
+    image: eclipse-temurin:8-jre
+    depends_on: [namesrv]
+    working_dir: /mq
+    volumes:
+      - ./target/broker/rocketmq-all-5.3.2-bin-release:/mq:ro
+      - ./broker.conf:/etc/rally.conf:ro
+      - messages:/root/store
+    ports: ["127.0.0.1:18081:8081"]
+    environment:
+      ROCKETMQ_HOME: /mq
+      NAMESRV_ADDR: namesrv:9876
+    command: ["java","-Xms256m","-Xmx768m","-XX:ActiveProcessorCount=4","-cp","conf:lib/*","-Drmq.logback.configurationFile=/mq/conf/rmq.proxy.logback.xml","org.apache.rocketmq.proxy.ProxyStartup","-pm","local","-bc","/etc/rally.conf"]
+volumes:
+  db:
+  messages:

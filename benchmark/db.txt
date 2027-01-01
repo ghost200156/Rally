@@ -1,0 +1,5 @@
+state	total	users_count
+HELD	10	10
+WAITING	54	54
+capacity	remaining	occupied	discrepancy	duplicates
+10	0	10	0	0

@@ -1,0 +1,12 @@
+id	state	deadline
+39	CANCELLED	NULL
+49	HELD	1798717686060
+50	WAITING	NULL
+state	total
+CANCELLED	1
+HELD	10
+WAITING	21
+2026-12-31T19:41:28.627+08:00  INFO 16857 --- [rally] [onsumption-1-29] cn.rally.Events                          : Consumed rally-note ref=5
+2026-12-31T19:41:28.637+08:00  INFO 16857 --- [rally] [onsumption-1-30] cn.rally.Events                          : Consumed rally-note ref=6
+2026-12-31T19:43:06.065+08:00  INFO 16857 --- [rally] [onsumption-1-33] cn.rally.Events                          : Consumed rally-expire ref=9001
+2026-12-31T19:43:06.065+08:00  INFO 16857 --- [rally] [onsumption-1-34] cn.rally.Events                          : Consumed rally-expire ref=9001
