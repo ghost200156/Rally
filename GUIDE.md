@@ -13,6 +13,8 @@ java -jar target/rally-1.0.0.jar
 
 ## 完整模式
 
+**已有环境升级**请先停旧版应用，在原 Compose 工程目录保留原 .env 和 MySQL 卷，执行 bash infra.sh，再启动所有新版节点。脚本新增 reservation_result 表和 rally-reserve 普通主题。新版 Redis 使用 AOF 和具名卷，切换卷前请保留旧数据备份。不要在同一消费组混跑新旧应用。
+
 完整服务地址为 [http://127.0.0.1:18763/](http://127.0.0.1:18763/)。18761 是独立的内存演示版。浏览器 Cookie 不按端口隔离，请避免交替操作两个版本。
 
 在工程根目录执行。Ubuntu WSL 需有 Docker Engine、Compose v2、curl、Python 3 和 Java 17+。以下示例在 Windows 编译，再在 WSL 中运行。两个版本使用不同端口。
@@ -56,10 +58,9 @@ MySQL 8 使用 13316，Redis 7 使用 16389，RocketMQ 5.3.2 Proxy 使用 18081�
 在 Ubuntu 项目根目录准备好 .env、RocketMQ 二进制和新版 jar 后，用 `bash benchmark/dual-infra.sh` 创建独立的 rallydual 测试环境。运行 `bash benchmark/dual-run.sh` 启动 18765、18766 两个实例。等两个节点就绪后，在另一个终端运行 `python3 benchmark/dual.py`。脚本只向专用测试环境写入数据，停止两个测试进程后可运行 `bash benchmark/dual-infra.sh down` 移除测试容器与测试卷。详见 [压测报告](benchmark/REPORT.md)。
 
 
-## 热门课程的并发预约
+## 异步抢课接口
 
-单节点内按课程编号组织等待队列。空闲时立刻执行首个请求，不设置等待窗口。上一批事务执行期间到达的请求，按入队顺序每批默认最多合并 64 个。由这一批的首个请求线程执行数据库事务，其他请求等待提交结果。跨节点顺序由课程行锁的获取顺序决定，候补递补沿用数据库预约编号顺序。
-
-每批先锁课程，再按用户 ID 排序锁用户，批量查重和查时间冲突。按剩余量与实际空位的较小值分配名额，已有候补时不允许新请求插队。批量扣减并写入预约，同一课程同批锁位共用到期时间和一条回收任务。发生数据库异常时整批回滚，冲突用户单独返回 409。请求未提交前不会返回成功，进程内排队没有持久化，连接中断时可查询预约或幂等重试。
-
-对比压测沿用双节点测试环境。先保留旧版 jar，依次使用 `bash benchmark/dual-run.sh target/pre-reserve.jar` 和 `bash benchmark/dual-run.sh` 启动对应版本，两次之间先停旧节点。每次两个节点就绪后分别运行 `python3 benchmark/dual.py --label before` 和 `python3 benchmark/dual.py --label after`。执行 `python3 benchmark/compare.py` 汇总正式样本，`python3 benchmark/overlap.py --dual` 在两个节点上测试同一用户同时抢时间重叠的课程。只在独立测试环境运行。
+- 完整模式 POST /api/reserve/{lesson} 返回 202，包含 requestId 和预判状态 RESERVED 或 WAITING。重复提交正在处理的申请复用编号，已有有效预约返回 200 ACTIVE。默认 H2 模式仍同步返回 200 或 409。
+- 使用同一身份 GET /api/reserve/result/{requestId} 查询。PENDING 表示尚未查到本人的结果，CONFLICT 表示撞课，CLOSED 表示已开课，BOOKED 表示预约或候补记录已落库。实际状态通过 GET /api/bookings 查看。
+- Redis 记录在途申请，RocketMQ 按课程通知消费。每 50 毫秒扫描可投递课程，未完成的课程 5 秒后可再次投递。数据库事务失败时保留队列供重试。Redis 持久化仍可能丢失最近的写入，结果表暂未做归档，持续失败的队首请求可能阻塞同门课程。
+- 双节点独立环境使用 python3 benchmark/dual.py --label async 分开统计 HTTP 受理时间和轮询观察到的完成时间。python3 benchmark/overlap.py --dual 检查最终撞课结果。旧版批次扫描仅适用于同步版本。

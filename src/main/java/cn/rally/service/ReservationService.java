@@ -14,8 +14,10 @@ public class ReservationService {
     private final ReservationBatchCoordinator queue;
     private final ReservationTransactionService transactions;
     private final Optional<RedisRateLimiter> limiter;
+    private final Optional<AsyncReservationService> async;
 
-    public ReservationService(ReservationRepository repository, ReservationBatchCoordinator queue, ReservationTransactionService transactions, Optional<RedisRateLimiter> limiter) {
+    public ReservationService(ReservationRepository repository, ReservationBatchCoordinator queue, ReservationTransactionService transactions, Optional<RedisRateLimiter> limiter, Optional<AsyncReservationService> async) {
+        this.async=async;
         this.repository=repository;
         this.queue=queue;
         this.transactions=transactions;
@@ -24,9 +26,16 @@ public class ReservationService {
 
     public List<ReservationView> list(long user) { return repository.findByUser(user); }
 
-    public void reserve(long user,long lesson) {
+    public AsyncReservationService.Ticket reserve(long user,long lesson) {
         limiter.ifPresent(l->l.limit(user));
+        if(async.isPresent()) return async.get().submit(user,lesson);
         queue.reserve(user,lesson);
+        return null;
+    }
+
+    public String result(long user,java.util.UUID id) {
+        return async.orElseThrow(()->new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND)).result(user,id);
     }
 
     public void change(long user,long id,boolean confirm) { transactions.change(user,id,confirm); }

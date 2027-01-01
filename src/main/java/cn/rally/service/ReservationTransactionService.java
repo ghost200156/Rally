@@ -26,6 +26,10 @@ public class ReservationTransactionService {
 
     // Every change takes the lesson lock first, including timeout and standby promotion.
     public Set<Long> reserveBatch(long lesson,List<Long> users) {
+        return reserveBatch(lesson,users,new HashSet<>(users));
+    }
+
+    public Set<Long> reserveBatch(long lesson,List<Long> users,Set<Long> reserved) {
         var slot=lessons.lockForReservation(lesson);
         if(slot==null) throw new ResponseStatusException(NOT_FOUND);
         long start=slot.starts();
@@ -45,15 +49,26 @@ public class ReservationTransactionService {
         // The lesson lock protects both this capacity snapshot and the FIFO queue.
         // A sold-out lesson cannot gain seats under our lock unless we just released holds.
         int available=slot.remaining()==0 && !expired ? 0 : repository.available(lesson);
-        int held=Math.min(pending.size(),Math.max(0,available));
+        // Only the pre-reserved prefix may directly take seats. If earlier requests
+        // failed, fill spare seats from the waiting queue in the same transaction.
+        int granted=(int)pending.stream().takeWhile(reserved::contains).count();
+        int held=Math.min(granted,Math.max(0,available));
         if(held>0 && repository.deduct(held,lesson)!=1) throw new IllegalStateException("名额异常");
 
         long deadline=Math.min(start,now+300000);
         repository.insert(lesson,pending,held,deadline);
         // One expiry event sweeps all holds with this lesson and deadline.
         if(held>0) repository.schedule(lesson,deadline);
+        if(held<available && held<pending.size()) {
+            for(long id:repository.waiting(lesson,available-held)) {
+                if(lessons.take(lesson)!=1) throw new IllegalStateException("名额异常");
+                promote(id,lesson,start,now);
+            }
+        }
         return conflicts;
     }
+
+    public record InventoryChanged(long lesson) {}
 
     public void change(long user,long id,boolean confirm) {
         var ids=repository.ownedLesson(id,user);
@@ -100,6 +115,7 @@ public class ReservationTransactionService {
             return;
         }
         int changed=repository.repair(expected,lesson);
+        if(changed>0) events.publishEvent(new InventoryChanged(lesson));
         if(changed>0) log.warn("Reconciled lesson={} remaining={}",lesson,expected);
         if(start>now && expected>0) {
             for(long id:repository.waiting(lesson,expected)) {
@@ -111,7 +127,9 @@ public class ReservationTransactionService {
 
     private void cancel(long id,long lesson,long start,long now,boolean waiting) {
         int changed=repository.cancel(id);
-        if(changed==0 || waiting) return;
+        if(changed==0) return;
+        events.publishEvent(new InventoryChanged(lesson));
+        if(waiting) return;
         var next=repository.firstWaiting(lesson);
         if(next.isEmpty() || start<=now) {
             if(lessons.release(lesson)!=1) throw new IllegalStateException("名额异常");
@@ -121,6 +139,7 @@ public class ReservationTransactionService {
     private void promote(long id,long lesson,long start,long now) {
         long until=Math.min(start,now+300000);
         repository.promote(until,id);
+        events.publishEvent(new InventoryChanged(lesson));
         repository.schedule(lesson,until);
         long athlete=repository.owner(id);
         events.publishEvent(new SeatNotificationService.Promotion(athlete));

@@ -1,6 +1,7 @@
 package cn.rally.config;
 
 import cn.rally.component.cache.FeedCache;
+import cn.rally.service.AsyncReservationService;
 import cn.rally.service.ReservationTransactionService;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -26,17 +27,18 @@ public class RocketMqConfig {
 
     @Bean(destroyMethod="close")
     Producer producer(ClientServiceProvider client,ClientConfiguration config) throws ClientException {
-        return client.newProducerBuilder().setClientConfiguration(config).setTopics("rally-note","rally-expire").build();
+        return client.newProducerBuilder().setClientConfiguration(config).setTopics("rally-note","rally-expire","rally-reserve").build();
     }
 
     @Bean(destroyMethod="close")
     PushConsumer consumer(ClientServiceProvider client,ClientConfiguration config,FeedCache cache,
-                          ReservationTransactionService bookings) throws ClientException {
+                          ReservationTransactionService bookings,AsyncReservationService async) throws ClientException {
         return client.newPushConsumerBuilder().setClientConfiguration(config).setConsumerGroup("rally-workers")
-                .setSubscriptionExpressions(Map.of("rally-note",FilterExpression.SUB_ALL,"rally-expire",FilterExpression.SUB_ALL))
+                .setSubscriptionExpressions(Map.of("rally-reserve",FilterExpression.SUB_ALL,"rally-note",FilterExpression.SUB_ALL,"rally-expire",FilterExpression.SUB_ALL))
                 .setMessageListener(msg->{
                     long id=Long.parseLong(StandardCharsets.UTF_8.decode(msg.getBody()).toString());
                     if(msg.getTopic().equals("rally-note")) cache.invalidate(id);
+                    else if(msg.getTopic().equals("rally-reserve")) async.consume(id);
                     else bookings.expire(id);
                     org.slf4j.LoggerFactory.getLogger(RocketMqConfig.class).info("Consumed {} ref={}",msg.getTopic(),id);
                     return ConsumeResult.SUCCESS;

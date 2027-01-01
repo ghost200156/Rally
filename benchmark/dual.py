@@ -28,6 +28,16 @@ def get(client, node, path='bookings'):
 def post(client, node, path):
     start = clock()
     with client.open(Request(node+path, method='POST', headers={'X-Rally':'1'}), timeout=60) as response:
+        if response.status == 202:
+            ticket=json.load(response)
+            accepted=clock()
+            while clock()-accepted<45:
+                status=get(client,node,'reserve/result/'+ticket['requestId'])['status']
+                if status!='PENDING':
+                    assert status=='BOOKED',status
+                    return (accepted-start)*1000
+                time.sleep(.1)
+            raise AssertionError('consumer timeout')
         assert response.status == 200
     return (clock()-start)*1000
 
@@ -47,8 +57,8 @@ def run(pool):
     # Include client scheduling after the barrier, exclude user creation and reads.
     def timed_post(user,node):
         start=clock()
-        post(user,node,f'reserve/{lesson}')
-        return start,clock()
+        ms=post(user,node,f'reserve/{lesson}')
+        return start,start+ms/1000,clock()
 
     def reserve(pair):
         i, user = pair
@@ -56,8 +66,10 @@ def run(pool):
         return timed_post(user,(A,B)[i%2])
 
     windows = list(pool.map(reserve, enumerate(users)))
-    times=[(end-start)*1000 for start,end in windows]
-    span=max(end for _,end in windows)-min(start for start,_ in windows)
+    times=[(end-start)*1000 for start,end,_ in windows]
+    span=max(end for _,end,_ in windows)-min(start for start,_,_ in windows)
+    completion=[(done-start)*1000 for start,_,done in windows]
+    print('observed completion p50/p95/max ms',summary(completion))
     rows = list(pool.map(lambda u:get(u,B),users))
     assert all(len(r)==1 and r[0]['lesson_id']==lesson for r in rows)
     seats = sorted((r[0]['id'],u,r[0]['state']) for u,r in zip(users,rows))
@@ -92,7 +104,7 @@ def run(pool):
     assert all(not r for r in rows[:16])
     assert [r[0]['state'] for r in rows[16:]] == ['HELD']*16+['WAITING']*32
     assert sql(f'SELECT remaining FROM lesson WHERE id={lesson}')=='0'
-    return dict(lesson=lesson,span_s=span,reserve=times,cancel=cancels,sse=observed)
+    return dict(lesson=lesson,span_s=span,completion=completion,reserve=times,cancel=cancels,sse=observed)
 
 
 def drift():
@@ -114,7 +126,7 @@ def drift():
 
 
 parser=argparse.ArgumentParser()
-parser.add_argument('--label',choices=['before','after','refactor'])
+parser.add_argument('--label',choices=['before','after','refactor','async'])
 args=parser.parse_args()
 path=f'benchmark/reserve-{args.label}.json' if args.label else 'benchmark/dual-results.json'
 with ThreadPoolExecutor(max_workers=64) as pool:

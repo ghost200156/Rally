@@ -19,6 +19,8 @@ services:
       retries: 120
   redis:
     image: redis:7-alpine
+    command: ["redis-server","--appendonly","yes"]
+    volumes: ["reservation-data:/data"]
     ports: ["127.0.0.1:16389:6379"]
     healthcheck:
       test: ["CMD","redis-cli","ping"]
@@ -46,3 +48,4 @@ services:
 volumes:
   db:
   messages:
+  reservation-data:

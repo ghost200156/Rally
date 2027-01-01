@@ -26,7 +26,7 @@ async function api(path,post=false,body){
   if(!result.ok && path.startsWith('auth/'))throw Error(({401:'手机号或密码不正确',409:'手机号已注册，请登录',400:'请核对手机号、昵称和密码长度'})[result.status]||'暂时无法登录，请重试')
   if(result.status===409&&path.startsWith('reserve/'))throw Error('课程已开课或时间冲突，请查看最新课表')
   if(!result.ok) throw Error(({401:'体验身份已过期，请刷新',404:'未找到记录',409:'状态有变化，请刷新后重试',429:'点击太快，请稍后再试'})[result.status]||'操作失败，请稍后再试')
-  if(!post) return result.json()
+  if(!post || result.status===202) return result.json()
 }
 function openBox(html){
   $('article').innerHTML=html
@@ -336,7 +336,19 @@ document.onclick=async e=>{
     }
     if(a==='punch')await api('punch/0',true)
     if(a==='reserve'){
-      try {await api('reserve/'+id,true)}
+      try {
+        const ticket=await api('reserve/'+id,true)
+        if(ticket){
+          toast(ticket.status==='RESERVED'?'已预扣名额，正在确认预约':'正在处理候补申请')
+          let status='PENDING'
+          for(let i=0;i<20 && status==='PENDING';i++){
+            await new Promise(resolve=>setTimeout(resolve,Math.min(150+i*100,1000)))
+            status=(await api('reserve/result/'+ticket.requestId)).status
+          }
+          if(status==='PENDING')throw Error('申请处理中，请稍后在我的预约查看')
+          if(status!=='BOOKED')throw Error(status==='CLOSED'?'课程已开始':'与已有课程时间冲突')
+        }
+      }
       catch(err){await load();throw err}
     }
     if(a==='cancel'||a==='confirm')await api('bookings/'+id+'/'+a,true)

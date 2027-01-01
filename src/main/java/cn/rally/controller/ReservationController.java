@@ -1,6 +1,8 @@
 package cn.rally.controller;
 
 import cn.rally.service.ReservationService;
+import cn.rally.service.AsyncReservationService.Ticket;
+import org.springframework.http.ResponseEntity;
 import cn.rally.vo.ReservationView;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,8 +27,15 @@ public class ReservationController {
     }
 
     @PostMapping("/reserve/{lesson}")
-    void reserve(@ModelAttribute("uid") long user,@PathVariable long lesson) {
-        service.reserve(user,lesson);
+    ResponseEntity<Ticket> reserve(@ModelAttribute("uid") long user,@PathVariable long lesson) {
+        var ticket=service.reserve(user,lesson);
+        if(ticket==null || ticket.requestId()==null) return ResponseEntity.ok(ticket);
+        return ResponseEntity.accepted().body(ticket);
+    }
+
+    @GetMapping("/reserve/result/{id}")
+    java.util.Map<String,String> result(@ModelAttribute("uid") long user,@PathVariable java.util.UUID id) {
+        return java.util.Map.of("status",service.result(user,id));
     }
 
     @PostMapping("/bookings/{id}/{action:confirm|cancel}")
