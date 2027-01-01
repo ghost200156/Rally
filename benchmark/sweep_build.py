@@ -14,7 +14,7 @@ with ZipFile(original) as z:
         if path.startswith('BOOT-INF/lib/spring-') and path.endswith('.jar'):
             z.extract(path,root)
 
-p = Path('src/main/java/cn/rally/ReservationQueue.java')
+p = Path('src/main/java/cn/rally/component/batch/ReservationBatchCoordinator.java')
 source = p.read_text(encoding='utf8')
 needle = 'tail.users.size()>=limit'
 assert source.count(needle)==1
@@ -26,4 +26,4 @@ out.mkdir(parents=True,exist_ok=True)
 import os
 classpath = os.pathsep.join(['target/classes',str(root/'BOOT-INF/lib/*')])
 subprocess.run(['javac','--release','17','-encoding','UTF-8','-cp',classpath,'-d',str(out),str(root/p.name)],check=True)
-subprocess.run(['jar','uf','target/sweep.jar','-C',str(root),'BOOT-INF/classes/cn/rally/ReservationQueue.class'],check=True)
+subprocess.run(['jar','uf','target/sweep.jar','-C',str(root),'BOOT-INF/classes/cn/rally/component/batch/ReservationBatchCoordinator.class'],check=True)

@@ -1,15 +1,15 @@
-package cn.rally;
+package cn.rally.mapper;
 
-import org.apache.ibatis.annotations.*;
+import cn.rally.entity.Course;
 import java.util.List;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
-interface LessonMapper {
-    record Lesson(long id,long venueId,String title,String sport,String coach,int minutes,
-                  int photo,long starts,int capacity,int remaining) {}
-
-    @Select("SELECT * FROM lesson ORDER BY starts,id")
-    List<Lesson> list();
+public interface CourseMapper {
+    @Select("SELECT id,venue_id,title,sport,coach,minutes,photo,starts,capacity,remaining FROM lesson ORDER BY starts,id")
+    List<Course> list();
 
     record Slot(long starts,int remaining) {}
 

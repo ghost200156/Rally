@@ -29,10 +29,10 @@ MySQL 8 使用 13316，Redis 7 使用 16389，RocketMQ 5.3.2 Proxy 使用 18081�
 
 ## 关键实现与取舍
 
-- [预约服务](src/main/java/cn/rally/Bookings.java) 在 READ COMMITTED 本地事务内先锁课程行，按余量条件扣减，(lesson_id, athlete_id, active) 唯一约束阻止重复预约。取消后 active 置空，允许重新排队。满班时按预约 ID 排队，释放名额时优先转给队首，避免抢占。锁位 5 分钟，截止时间不晚于开课。热点单课的写操作会串行化。
-- [异步事件](src/main/java/cn/rally/Events.java) 把事件与预约写入同一事务，发送成功后删除事件。rally-expire 为延迟主题，消费时按真实 deadline 判断是否释放。[定时扫描](src/main/java/cn/rally/Recovery.java) 每 5 秒兜底。两条路径复用同一状态检查。投递失败保留事件，下轮重试，尚无死信隔离。
-- [缓存和限流](src/main/java/cn/rally/Accelerator.java) 通过 Redisson 锁与二次检查重建场馆目录，TTL 240–359 秒，使用 Redis GEO 获取附近距离。浏览器对无距离的场馆用球面距离计算。默认人民广场，支持手动切换出发点。Lua 固定窗口每用户每秒最多 5 次抢位，SQL 保存签到，Redis 按日维护 Bitmap。
-- [运动圈](src/main/java/cn/rally/Community.java) 用自增 ID 游标翻页。关注页用 ZSet 缓存首屏 ID，发布后经普通主题分批失效粉丝缓存，30 秒 TTL 兜底。点赞与关注由关系表主键去重。
+- [预约服务](src/main/java/cn/rally/service/ReservationTransactionService.java) 在 READ COMMITTED 本地事务内先锁课程行，按余量条件扣减，(lesson_id, athlete_id, active) 唯一约束阻止重复预约。取消后 active 置空，允许重新排队。满班时按预约 ID 排队，释放名额时优先转给队首，避免抢占。锁位 5 分钟，截止时间不晚于开课。热点单课的写操作会串行化。
+- [异步事件](src/main/java/cn/rally/task/OutboxDispatchTask.java) 把事件与预约写入同一事务，发送成功后删除事件。rally-expire 为延迟主题，消费时按真实 deadline 判断是否释放。[定时扫描](src/main/java/cn/rally/task/InventoryRecoveryTask.java) 每 5 秒兜底。两条路径复用同一状态检查。投递失败保留事件，下轮重试，尚无死信隔离。
+- [场馆缓存](src/main/java/cn/rally/component/cache/VenueCache.java)与[限流](src/main/java/cn/rally/component/RedisRateLimiter.java) 通过 Redisson 锁与二次检查重建场馆目录，TTL 240–359 秒，使用 Redis GEO 获取附近距离。浏览器对无距离的场馆用球面距离计算。默认人民广场，支持手动切换出发点。Lua 固定窗口每用户每秒最多 5 次抢位，SQL 保存签到，Redis 按日维护 Bitmap。
+- [运动圈](src/main/java/cn/rally/repository/FeedRepository.java) 用自增 ID 游标翻页。关注页用 ZSet 缓存首屏 ID，发布后经普通主题分批失效粉丝缓存，30 秒 TTL 兜底。点赞与关注由关系表主键去重。
 - 本地身份 Cookie 有效期 7 天。仅面向本机测试，Redis 与 MQ 未配置公网访问和生产认证。前端静态图片来自 Unsplash，使用固定演示图集。
 
 ## 测试

@@ -114,7 +114,7 @@ def drift():
 
 
 parser=argparse.ArgumentParser()
-parser.add_argument('--label',choices=['before','after'])
+parser.add_argument('--label',choices=['before','after','refactor'])
 args=parser.parse_args()
 path=f'benchmark/reserve-{args.label}.json' if args.label else 'benchmark/dual-results.json'
 with ThreadPoolExecutor(max_workers=64) as pool:

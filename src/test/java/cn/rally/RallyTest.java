@@ -3,18 +3,26 @@ package cn.rally;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+
+import cn.rally.component.batch.ReservationBatchCoordinator;
+import cn.rally.service.CommunityService;
+import cn.rally.service.ReservationTransactionService;
+import cn.rally.task.InventoryRecoveryTask;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
-import java.util.*;
 import java.util.concurrent.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class RallyTest {
-    @Autowired Bookings bookings;
-    @Autowired ReservationQueue reservations;
+    @Autowired ReservationTransactionService bookings;
+    @Autowired ReservationBatchCoordinator reservations;
     @Autowired JdbcTemplate db;
-    @Autowired Community community;
-    @Autowired Recovery recovery;
+    @Autowired CommunityService community;
+    @Autowired InventoryRecoveryTask recovery;
 
     @Test void auditRepairsDriftWithoutOversellingOrSkippingTheQueue() {
         for(int i=201;i<=203;i++) db.update("INSERT INTO athlete(id,nickname) VALUES(?,?)",i,"audit"+i);

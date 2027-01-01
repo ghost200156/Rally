@@ -1,31 +1,31 @@
-package cn.rally;
+package cn.rally.notification;
 
 import java.io.IOException;
-import java.util.Set;
 import java.util.Optional;
-import org.redisson.api.RedissonClient;
-import org.redisson.api.RTopic;
-import org.redisson.client.codec.LongCodec;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.redisson.api.RTopic;
+import org.redisson.api.RedissonClient;
+import org.redisson.client.codec.LongCodec;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Component
-class SeatUpdates {
-    record Promotion(long athlete) {}
+public class SeatNotificationService {
+    public record Promotion(long athlete) {}
     private record Client(long athlete, SseEmitter stream) {}
     private final Set<Client> clients=ConcurrentHashMap.newKeySet();
 
     private final RTopic topic;
 
-    SeatUpdates(Optional<RedissonClient> redis) {
+    SeatNotificationService(Optional<RedissonClient> redis) {
         topic=redis.map(r->r.getTopic("rally:promotions",LongCodec.INSTANCE)).orElse(null);
         if(topic!=null) topic.addListener(Long.class,(channel,user)->notifyLocal(user));
     }
 
-    SseEmitter connect(long athlete) throws IOException {
+    public SseEmitter connect(long athlete) throws IOException {
         var stream=new SseEmitter(300_000L);
         var client=new Client(athlete,stream);
         clients.add(client);

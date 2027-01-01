@@ -1,18 +1,19 @@
-package cn.rally;
+package cn.rally.task;
 
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Component;
+import cn.rally.service.ReservationTransactionService;
 import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
 
 @Component
-class Recovery {
-    private final Bookings bookings;
+public class InventoryRecoveryTask {
+    private final ReservationTransactionService bookings;
     private final JdbcTemplate db;
-    Recovery(Bookings bookings,JdbcTemplate db) { this.bookings=bookings; this.db=db; }
+    InventoryRecoveryTask(ReservationTransactionService bookings,JdbcTemplate db) { this.bookings=bookings; this.db=db; }
 
     @Scheduled(fixedDelayString="${rally.audit-ms:60000}",initialDelayString="${rally.audit-ms:60000}")
-    void audit() {
+    public void audit() {
         // Discovery is non-locking. Re-read each mismatch in a separate transaction.
         db.queryForList("""
             SELECT l.id FROM lesson l LEFT JOIN booking b ON l.id=b.lesson_id AND b.active=1

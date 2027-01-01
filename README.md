@@ -25,6 +25,23 @@
 - 运动与社区　[智能排课](#plan) · [场馆缓存](#geo) · [关注流](#feed) · [签到](#bitmap) · [体验身份](#identity)
 - 实验与部署　[复现实验](#reproduce) · [完整压测报告](benchmark/REPORT.md) · [运行指南](GUIDE.md)
 
+## 从哪里开始读代码？
+
+项目采用单个 Spring Boot 应用。启动类 [RallyApplication](src/main/java/cn/rally/RallyApplication.java) 位于根包，默认启动 H2 本地模式，启用 `cluster` 后装配 Redis 和 RocketMQ。下面的目录都在 [cn.rally](src/main/java/cn/rally) 下。
+
+| 目录 | 职责 |
+| --- | --- |
+| [controller](src/main/java/cn/rally/controller) | 认证、首页、预约、社区、通知接口，以及统一的身份解析和 HTTP 异常处理 |
+| [dto](src/main/java/cn/rally/dto) · [vo](src/main/java/cn/rally/vo) · [enums](src/main/java/cn/rally/enums) | 请求参数、前端返回结构和预约状态 |
+| [service](src/main/java/cn/rally/service) | 业务规则和事务边界 |
+| [mapper](src/main/java/cn/rally/mapper) · [repository](src/main/java/cn/rally/repository) | MyBatis 课程锁及首页查询，Spring JDBC 批量写入和动态查询 |
+| [component](src/main/java/cn/rally/component) | 微批请求合并、限流、场馆缓存和关注流缓存 |
+| [config](src/main/java/cn/rally/config) · [task](src/main/java/cn/rally/task) · [notification](src/main/java/cn/rally/notification) | 中间件装配、消息投递、库存对账、到期回收与 SSE |
+
+跟一遍预约请求，可以从 `ReservationController → ReservationService → ReservationBatchCoordinator → ReservationTransactionService` 开始。只有最后一步持有数据库事务。队列在事务外等候，避免把等待时间变成数据库连接的占用时间。批次通过另一个 Spring Bean 调用事务方法，避免同类内部调用绕过事务代理。
+
+接口兼容性由 [ApiContractTest](src/test/java/cn/rally/controller/ApiContractTest.java) 验证。前端仍然读取 `lesson_id` 和 `position_no`，Java 记录类型通过 JSON 字段映射保留原来的命名。
+
 ## 先把一门课的账算清楚
 
 拿「全身力量循环」举例。假设只剩最后一席，小林先点了抢课，小周晚了一秒。此时小林还有五分钟可以确认，小周已经能看到自己排在候补第一位。如果小林一直没点确认，五分钟后该发生什么？
@@ -58,7 +75,7 @@
 | 页面没有收到递补提示 | 可以重连和补查 | 直接读取本人有效预约 |
 | 附近场馆按距离排序 | 可以用直线距离近似 | Redis GEO 提供距离，前端负责展示 |
 
-对应到代码，HTTP 入口在 [Api.java](src/main/java/cn/rally/Api.java)，预约写入集中在 [Bookings.java](src/main/java/cn/rally/Bookings.java)，Redis 相关操作在 [Accelerator.java](src/main/java/cn/rally/Accelerator.java)。即使只运行 H2 演示版，也可以走完抢位、候补和取消。要验证多节点广播、Redis 限流和延迟消息，则要启动完整模式。
+对应到代码，抢课入口在 [ReservationController.java](src/main/java/cn/rally/controller/ReservationController.java)，预约写入集中在 [ReservationTransactionService.java](src/main/java/cn/rally/service/ReservationTransactionService.java)，Redis 限流和缓存见 [component](src/main/java/cn/rally/component)。即使只运行 H2 演示版，也可以走完抢位、候补和取消。要验证多节点广播、Redis 限流和延迟消息，则要启动完整模式。
 
 ## 我在开发中遇到的问题与设计取舍
 
@@ -81,7 +98,7 @@ AND target_start < existing_end
 
 我还做了一个会影响用户体验的决定。**候补占用个人时段，但不消耗课程库存。** 代价是用户想换一节同时段的课，需要先退出候补。好处是队首递补时不会突然撞课。
 
-[预约事务实现](src/main/java/cn/rally/Bookings.java) · [双节点撞课测试](benchmark/overlap.py)
+[预约事务实现](src/main/java/cn/rally/service/ReservationTransactionService.java) · [双节点撞课测试](benchmark/overlap.py)
 
 #### 一个唯一索引到底保护了什么？
 
@@ -134,7 +151,7 @@ UNIQUE (lesson_id, athlete_id, active)
 
 #### Lua 在这里负责哪一步？
 
-完整模式下，进入队列前先运行 [limit.lua](src/main/resources/limit.lua)。计数键按用户划分，两个应用节点访问相同的键。
+完整模式下，进入队列前先运行 [rate_limit.lua](src/main/resources/lua/rate_limit.lua)。计数键按用户划分，两个应用节点访问相同的键。
 
 ```lua
 local hits = redis.call('INCR', KEYS[1])
@@ -167,7 +184,7 @@ flowchart TD
 
 假设同一台服务器收到 A、B、C、D 四个请求。A 到达时没有队列，直接进入事务。B 到达时发现 A 已开始，就自己创建第二批。C 和 D 在 A 提交前到达，加入 B 的批次。第二批开始后再进来的请求，将进入下一批。
 
-[ReservationQueue](src/main/java/cn/rally/ReservationQueue.java) 里有两个容易混淆的 CompletableFuture。
+[ReservationBatchCoordinator](src/main/java/cn/rally/component/batch/ReservationBatchCoordinator.java) 里有两个容易混淆的 CompletableFuture。
 
 | 字段 | 完成时机 | 哪些线程关心 |
 | --- | --- | --- |
@@ -218,7 +235,7 @@ flowchart TD
 
 我选择 64 作为当前默认值，优先照顾高峰期等得最久的用户。它也有代价，P50 略高，而且 128 并发时上限 32 的吞吐更好。可以通过 `--rally.reserve-batch-size=32` 切回。两张表来自不同实验，后者在新增满员快速路径前采集。
 
-[请求合并实现](src/main/java/cn/rally/ReservationQueue.java) · [六档原始数据](benchmark/sweep.json) · [复测样本](benchmark/finalists.json) · [统计脚本](benchmark/compare.py)
+[请求合并实现](src/main/java/cn/rally/component/batch/ReservationBatchCoordinator.java) · [六档原始数据](benchmark/sweep.json) · [复测样本](benchmark/finalists.json) · [统计脚本](benchmark/compare.py)
 
 <a id="expiry"></a>
 
@@ -239,7 +256,7 @@ stateDiagram-v2
 
 锁位最多保留 5 分钟，截止时间不晚于开课。同一批锁位共用一个到期任务，消费者按课程查找已过期的记录。写预约时一起写入本地消息表，收到 RocketMQ 发送确认后才删除任务。重复投递时再次检查数据库状态，定时扫描负责补漏。
 
-[消息投递与消费](src/main/java/cn/rally/Events.java) · [超时扫描与库存对账](src/main/java/cn/rally/Recovery.java)
+[消息投递](src/main/java/cn/rally/task/OutboxDispatchTask.java) · [消息消费](src/main/java/cn/rally/config/RocketMqConfig.java) · [超时扫描与库存对账](src/main/java/cn/rally/task/InventoryRecoveryTask.java)
 
 #### 用户在倒计时最后一秒点击确认，会和回收任务打架吗？
 
@@ -286,7 +303,7 @@ sequenceDiagram
 
 #### 消息没到怎么办？
 
-[Recovery.sweep](src/main/java/cn/rally/Recovery.java) 每轮结束五秒后再扫描一次，查找存在过期锁位或开课后仍在候补的课程，复用同一套释放逻辑。当有人来抢课时，预约事务也会先处理本课到期记录。
+[InventoryRecoveryTask.sweep](src/main/java/cn/rally/task/InventoryRecoveryTask.java) 每轮结束五秒后再扫描一次，查找存在过期锁位或开课后仍在候补的课程，复用同一套释放逻辑。当有人来抢课时，预约事务也会先处理本课到期记录。
 
 这三条入口解决的问题不同。延迟消息负责正常到期处理，定时扫描覆盖没有新流量的课程，抢课时检查可以缩短有人正在等待时的空档。五秒是扫描间隔，数据库排队和调度延迟都可能让实际释放更晚。
 
@@ -302,7 +319,7 @@ sequenceDiagram
 
 在上面的六轮微批测试里，A 每轮取消 16 个预约，B 共收到 96 条预期提醒。测试随后逐人查询，确认真正获得席位的是前 16 位候补。
 
-[服务端推送](src/main/java/cn/rally/SeatUpdates.java) · [跨节点验证脚本](benchmark/dual.py)
+[服务端推送](src/main/java/cn/rally/notification/SeatNotificationService.java) · [跨节点验证脚本](benchmark/dual.py)
 
 #### 为什么不直接把 SSE 通知也交给同一个 RocketMQ 消费组？
 
@@ -434,7 +451,7 @@ JSON 的过期时间在 240 到 359 秒之间随机选择，单个热点键过�
 
 我先考虑过发动态时把动态内容写入所有粉丝的收件箱。这样首页读取很快，但发帖人的粉丝越多，写入放大越明显。更实际的问题是，用户点一个赞之后，之前复制出去的点赞数字也跟着过期了。
 
-目前 [Community.java](src/main/java/cn/rally/Community.java) 和 [Accelerator.java](src/main/java/cn/rally/Accelerator.java) 分开处理「应该看哪几条」和「这几条现在长什么样」。
+目前 [FeedRepository.java](src/main/java/cn/rally/repository/FeedRepository.java) 和 [FeedCache.java](src/main/java/cn/rally/component/cache/FeedCache.java) 分开处理「应该看哪几条」和「这几条现在长什么样」。
 
 | 请求 | 查询方式 |
 | --- | --- |

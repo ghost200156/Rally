@@ -1,16 +1,17 @@
-package cn.rally;
+package cn.rally.config;
 
-import java.time.*;
-import org.springframework.boot.ApplicationRunner;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
-class ScheduleSeed implements ApplicationRunner {
+public class CourseDataInitializer implements ApplicationRunner {
     private final JdbcTemplate db;
-    ScheduleSeed(JdbcTemplate db) { this.db=db; }
+    CourseDataInitializer(JdbcTemplate db) { this.db=db; }
 
     @Transactional
     public void run(ApplicationArguments args) {

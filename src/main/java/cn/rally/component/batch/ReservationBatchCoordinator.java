@@ -1,20 +1,25 @@
-package cn.rally;
+package cn.rally.component.batch;
 
-import java.util.*;
+import cn.rally.service.ReservationTransactionService;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import static org.springframework.http.HttpStatus.CONFLICT;
 
 @Service
-class ReservationQueue {
+public class ReservationBatchCoordinator {
     private final int limit;
     private final Map<Long,Batch> tails=new HashMap<>();
-    private final Bookings bookings;
+    private final ReservationTransactionService bookings;
 
-    ReservationQueue(Bookings bookings,@Value("${rally.reserve-batch-size:64}") int limit) {
+    ReservationBatchCoordinator(ReservationTransactionService bookings,@Value("${rally.reserve-batch-size:64}") int limit) {
         if(limit<1 || limit>64) throw new IllegalArgumentException("rally.reserve-batch-size must be 1..64");
         this.bookings=bookings;
         this.limit=limit;
@@ -28,7 +33,7 @@ class ReservationQueue {
     }
 
     // The first caller runs immediately. Only batch requests already waiting for a turn.
-    void reserve(long user,long lesson) {
+    public void reserve(long user,long lesson) {
         Batch batch;
         boolean leader;
         synchronized(tails) {

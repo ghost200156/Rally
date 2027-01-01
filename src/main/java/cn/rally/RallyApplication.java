@@ -6,8 +6,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EnableScheduling
-public class Rally {
+public class RallyApplication {
     public static void main(String[] args) {
-        SpringApplication.run(Rally.class, args);
+        SpringApplication.run(RallyApplication.class, args);
     }
 }
