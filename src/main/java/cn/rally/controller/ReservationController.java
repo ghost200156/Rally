@@ -40,8 +40,8 @@ public class ReservationController {
         return java.util.Map.of("status",service.result(user,id));
     }
 
-    @PostMapping("/bookings/{id}/{action:confirm|cancel}")
+    @PostMapping("/bookings/{id}/{action:pay|cancel}")
     void change(@ModelAttribute("uid") long user,@PathVariable long id,@PathVariable String action) {
-        service.change(user,id,action.equals("confirm"));
+        service.change(user,id,action.equals("pay"));
     }
 }

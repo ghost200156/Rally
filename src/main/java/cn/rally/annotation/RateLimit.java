@@ -13,4 +13,5 @@ public @interface RateLimit {
     int windowMs();
     int perUser();
     int perIp();
+    int global() default 1000;
 }

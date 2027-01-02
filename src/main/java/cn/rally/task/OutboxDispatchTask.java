@@ -17,7 +17,7 @@ public class OutboxDispatchTask {
         this.db=db;
     }
 
-    // Delete only after broker acknowledgement. Both handlers tolerate re-delivery.
+    // Delete only after broker acknowledgement. Handlers tolerate re-delivery.
     @Scheduled(fixedDelay=1000)
     void send() {
         // Schedule in MySQL so a future expiry never blocks an immediate feed event.

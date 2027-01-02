@@ -37,3 +37,5 @@ CREATE INDEX cheers ON applause(note_id);
 CREATE TABLE dispatch (
  id BIGINT AUTO_INCREMENT PRIMARY KEY, kind VARCHAR(12), ref_id BIGINT, due BIGINT
 );
+
+CREATE INDEX dispatch_due ON dispatch(due,id);

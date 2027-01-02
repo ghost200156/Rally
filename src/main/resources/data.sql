@@ -24,5 +24,5 @@ INSERT INTO note(athlete_id,body,photo,created) VALUES
 (3,'今晚沿着滨江慢跑，最后一公里刚好碰上亮灯。下次试试配速 6 分组！',2,0),
 (5,'今天的流瑜伽以一组深呼吸结束。下班后，给自己留一小时。',1,0);
 INSERT INTO booking(athlete_id,lesson_id,state,active)
-SELECT a.id,l.id,'CONFIRMED',1 FROM athlete a CROSS JOIN lesson l WHERE a.id<=l.capacity-l.remaining;
+SELECT a.id,l.id,'PAID',1 FROM athlete a CROSS JOIN lesson l WHERE a.id<=l.capacity-l.remaining;
 UPDATE lesson SET capacity=remaining+(SELECT COUNT(*) FROM booking b WHERE b.lesson_id=lesson.id);

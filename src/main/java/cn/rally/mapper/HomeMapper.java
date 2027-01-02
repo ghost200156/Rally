@@ -11,6 +11,9 @@ public interface HomeMapper {
     @Select("SELECT id,name,district,address,lng,lat,photo,NULL AS km FROM venue")
     List<VenueView> venues();
 
+    @Select("SELECT id,name,district,address,lng,lat,photo,NULL AS km FROM venue WHERE id=#{id}")
+    VenueView venue(long id);
+
     @Select("SELECT day_key FROM punch WHERE athlete_id=#{user} AND day_key>=#{since}")
     List<LocalDate> dates(long user,LocalDate since);
 

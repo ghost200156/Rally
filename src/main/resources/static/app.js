@@ -24,7 +24,7 @@ function toast(text){
 async function api(path,post=false,body){
   const result=await fetch('/api/'+path,{method:post?'POST':'GET',headers:{'X-Rally':'1','Content-Type':'application/json'},body:JSON.stringify(body)})
   if(!result.ok && path.startsWith('auth/'))throw Error(({401:'手机号或密码不正确',409:'手机号已注册，请登录',400:'请核对手机号、昵称和密码长度'})[result.status]||'暂时无法登录，请重试')
-  if(result.status===409&&path.startsWith('reserve/'))throw Error('课程已开课或时间冲突，请查看最新课表')
+  if(result.status===409&&path.startsWith('reserve/'))throw Error('课程已开课或名额已售罄')
   if(!result.ok) throw Error(({401:'体验身份已过期，请刷新',404:'未找到记录',409:'状态有变化，请刷新后重试',429:'点击太快，请稍后再试'})[result.status]||'操作失败，请稍后再试')
   if(!post || result.status===202) return result.json()
 }
@@ -74,8 +74,8 @@ let selectedDay='',gap=15,speed=15
 function conflict(l){
   return data.lessons.find(x=>{
     const b=booked(x.id)
-    return x.id!==l.id && b && (b.state!=='HELD'||b.deadline>now()) &&
-      (b.state!=='WAITING'||x.starts>now()) && x.starts<endTime(l) && l.starts<endTime(x)
+    return x.id!==l.id && b && (b.state!=='UNPAID'||b.deadline>now()) &&
+      x.starts<endTime(l) && l.starts<endTime(x)
   })
 }
 // Each origin venue has its own travel time and prefix optimum.
@@ -119,7 +119,7 @@ function planner(){
   if(!days.includes(selectedDay))selectedDay=days[0]
   const fixed=data.lessons.filter(l=>{
     const b=booked(l.id)
-    return b && (b.state!=='HELD'||b.deadline>now()) && (b.state!=='WAITING'||l.starts>now())
+    return b && (b.state!=='UNPAID'||b.deadline>now())
   })
   const buffer=gap*60000
   const candidates=data.lessons.filter(l=>dayKey(l)===selectedDay && l.starts>now() && l.remaining>0 &&
@@ -134,38 +134,35 @@ function planner(){
     <select id="gap" aria-label="课间预留时间">${[0,15,30,45,60].map(n=>`<option value="${n}" ${gap===n?'selected':''}>休息 ${n} 分钟</option>`).join('')}</select>
     <select id="speed" aria-label="转场方式">${[[5,'步行'],[15,'骑行'],[25,'乘车']].map(([v,label])=>`<option value="${v}" ${speed===v?'selected':''}>${label} · ${v} km/h</option>`).join('')}</select></div></div>
     <div class="stops">${route.map((l,i)=>`${i?`<small class="transfer">${icon('arrow')} ${l.venueId===route[i-1].venueId?'同馆':kmBetween(venue(route[i-1].venueId),venue(l.venueId)).toFixed(1)+' km · 约 '+travelMinutes(route[i-1].venueId,l.venueId)+' 分钟'}</small>`:''}<button data-do="detail" data-id="${l.id}">${img(l.photo)}<span><strong>${booked(l.id)?'已选 · ':''}${esc(l.title)}</strong><small>${time(l.starts).slice(-5)} · ${l.minutes} 分钟</small></span>${icon('arrow')}</button>`).join('')}</div>
-    <p>${plan.minutes?'推荐 '+plan.items.length+' 节 · 共 '+plan.minutes+' 分钟。点击课程单独预约。':'当前没有合适的空位，试试其他日期或缩短间隔。'} 已避开预约和候补。转场按直线距离估算，另加休息时间，实际路况以导航为准。</p></section>`
+    <p>${plan.minutes?'推荐 '+plan.items.length+' 节 · 共 '+plan.minutes+' 分钟。点击课程单独预约。':'当前没有合适的空位，试试其他日期或缩短间隔。'} 已避开现有订单。转场按直线距离估算，另加休息时间，实际路况以导航为准。</p></section>`
 }
 function status(l,b){
   if(endTime(l)<=now()) return '已结束'
   if(l.starts<=now()) return '进行中'
-  if(!b&&conflict(l))return '时间冲突'
+  
   if(!b) return l.remaining?'剩 '+l.remaining+' 席':'已满员'
-  if(b.state==='WAITING') return '候补第 '+b.position_no+' 位'
-  if(b.state==='CONFIRMED') return '已确认'
-  return `待确认 <span data-left="${b.deadline}"></span>`
+  if(b.state==='PAID') return '已支付'
+  return `待支付 <span data-left="${b.deadline}"></span>`
 }
 function card(l){
-  const v=venue(l.venueId),b=booked(l.id),blocked=l.starts<=now()||conflict(l)
+  const v=venue(l.venueId),b=booked(l.id),blocked=l.starts<=now()
   return `<div class="card" data-do="detail" data-id="${l.id}"><div class="photo">${img(l.photo)}<span class="badge">${esc(l.sport)} · ${l.minutes} 分钟</span></div>
    <div class="body"><h3>${esc(l.title)}</h3><div class="coach">${esc(l.coach)} 教练　·　${l.capacity} 人小班</div><p>${icon('time')} ${time(l.starts)}</p><p>${icon('pin')} ${esc(v.name)} · ${distance(v).toFixed(1)} km</p>
-   <div class="row"><b class="${!b&&l.remaining<=2?'hot':''}">${status(l,b)}<span class="meter" style="--fill:${100*(1-l.remaining/l.capacity)}%"></span></b>${btn(b?'查看预约':blocked?'详情':l.remaining?'立即抢位':'加入候补','detail',l.id,l.remaining&&!b&&!blocked?'lime':'')}</div></div></div>`
+   <div class="row"><b class="${!b&&l.remaining<=2?'hot':''}">${status(l,b)}<span class="meter" style="--fill:${100*(1-l.remaining/l.capacity)}%"></span></b>${btn(b?'查看订单':blocked?'详情':l.remaining?'¥39 抢课':'已售罄','detail',l.id,l.remaining&&!b&&!blocked?'lime':'')}</div></div></div>`
 }
 function detail(id){
   const l=data.lessons.find(l=>l.id===id),v=venue(l.venueId),b=booked(id)
   let actions=''
   if(l.starts>now()){
-    const overlap=conflict(l)
-    if(!b&&overlap) actions=`<p class="clash">与「${esc(overlap.title)}」时段重叠，已有的预约或候补会占用这段时间。</p>`+btn('查看冲突课程','detail',overlap.id)
-    else if(!b) actions=btn(l.remaining?'免费锁位 · 5 分钟内确认':'加入候补','reserve',id,'lime')
-    else {
-      if(b.state==='HELD') actions=btn('确认参加','confirm',b.id,'lime')
-      actions+=btn(b.state==='WAITING'?'退出候补':'取消预约','cancel',b.id)
+    if(!b && l.remaining) actions=btn('¥39 · 立即下单','reserve',id,'lime')
+    if(b?.state==='UNPAID') {
+      actions=btn('模拟支付 ¥'+(b.priceFen/100).toFixed(2),'pay',b.id,'lime')
+        +btn('取消订单','cancel',b.id)
     }
   }
   openBox(`${img(l.photo)}<div class="body"><h2>${esc(l.title)}</h2><p>${icon('time')} ${time(l.starts)} · ${l.minutes} 分钟</p>
     <p>${icon('pin')} ${esc(v.name)} · ${esc(v.address)}</p><p>教练 ${esc(l.coach)}　小班 ${l.capacity} 人</p>
-    <b>${status(l,b)}</b><p>${b?.state==='CONFIRMED'?'已为你保留名额，请提前 10 分钟到场。':'空位按候补顺序递补。锁位后请在 5 分钟内且开课前确认，逾期名额自动释放。'}</p>${actions}</div>`)
+    <b>${status(l,b)}</b><p>${b?.state==='PAID'?'已为你保留名额，请提前 10 分钟到场。':'课程单价 ¥39。下单后请在 5 分钟内且开课前完成模拟支付，逾期自动关单。不会发生真实扣款。'}</p>${actions}</div>`)
   tick()
 }
 function classes(home){
@@ -193,9 +190,9 @@ function draw(){
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+tab))
   $('#profile').textContent=data.registered?data.name.slice(0,1):'登录'
   $('#city').innerHTML=icon('pin')+' '+['人民广场','徐汇滨江','陆家嘴','北外滩'][place]+icon('down')
-  $('#mine').innerHTML=icon('cal')+' 我的预约'+(data.bookings.length?' · '+data.bookings.length:'')
+  $('#mine').innerHTML=icon('cal')+' 我的订单'+(data.bookings.length?' · '+data.bookings.length:'')
   page.innerHTML=tab==='notes'?feed():tab==='classes'?classes(false):tab==='venues'?venues(false):
-    tab==='mine'?title('我的预约',`<small>${esc(data.name)} · ${data.registered?"会员":"体验身份"}</small>`)+`<div class="grid">${data.lessons.filter(l=>booked(l.id)).sort((a,b)=>a.starts-b.starts).map(card).join('')||blank('还没有预约，选一节喜欢的团课吧。')}</div>`:
+    tab==='mine'?title('我的订单',`<small>${esc(data.name)} · ${data.registered?"会员":"体验身份"}</small>`)+`<div class="grid">${data.lessons.filter(l=>booked(l.id)).sort((a,b)=>a.starts-b.starts).map(card).join('')||blank('还没有订单，选一节喜欢的团课吧。')}</div>`:
     hero()+classes(true)+venues(true)+title('运动圈',more('notes','去看动态'))+`<div class="grid">${notes.slice(0,4).map(n=>`<a href="#notes" class="card"><div class="photo">${img(n.photo)}</div><div class="body"><b>${esc(n.nickname)}</b><p>${esc(n.body.slice(0,42))}</p></div></a>`).join('')}</div>`
   tick()
 }
@@ -204,7 +201,7 @@ async function load(){
   const home=await api(`home?lng=${point[0]}&lat=${point[1]}`)
   const rows=['notes','home'].includes(tab)?await api('notes?only='+(tab==='notes'&&only)):[]
   if(seq!==rev)return
-  data=home;offset=data.now-Date.now();notes=rows;draw();syncUpdates()
+  data=home;offset=data.now-Date.now();notes=rows;draw()
 }
 function tick(){
   document.querySelectorAll('[data-left]').forEach(el=>{
@@ -213,18 +210,7 @@ function tick(){
   })
 }
 setInterval(tick,1000)
-let stream,streamUser,refreshing=false
-function syncUpdates(){
-  if(!window.EventSource)return
-  const uid=data.bookings.some(b=>b.state==='WAITING')?data.user:null
-  if(uid===streamUser)return
-  stream?.close()
-  streamUser=uid
-  if(!uid){stream=null;return}
-  stream=new EventSource('/api/updates')
-  stream.onopen=refreshBookings
-  stream.addEventListener('promoted',refreshBookings)
-}
+let refreshing=false
 async function refreshBookings(){
   if(!data||busy||refreshing||!data.bookings.length)return
   refreshing=true
@@ -232,23 +218,21 @@ async function refreshBookings(){
   try{
     const rows=await api('bookings')
     if(before!==data||seq!==rev||busy||JSON.stringify(rows)===JSON.stringify(before.bookings))return
-    const promoted=rows.find(b=>b.state==='HELD'&&booked(b.lesson_id)?.state==='WAITING')
     if(tab==='notes'){
-      data.bookings=rows;draw();syncUpdates()
+      data.bookings=rows;draw()
     }else{
       await load()
       if(modal.open&&modal.dataset.lesson)detail(+modal.dataset.lesson)
     }
-    if(promoted)toast('候补成功！请在倒计时结束前到「我的预约」确认')
-  }catch{toast('预约同步失败，稍后重试')}
+  }catch{toast('订单同步失败，稍后重试')}
   finally{refreshing=false}
 }
 document.onvisibilitychange=()=>{if(!document.hidden)refreshBookings()}
 setInterval(()=>{
-  if(!document.hidden&&data?.bookings.some(b=>b.state!=='CONFIRMED'))refreshBookings()
+  if(!document.hidden&&data?.bookings.some(b=>b.state!=='PAID'))refreshBookings()
 },15000)
 setInterval(()=>{
-  if(!document.hidden&&data?.bookings.some(b=>b.state==='HELD'&&b.deadline<=now()))refreshBookings()
+  if(!document.hidden&&data?.bookings.some(b=>b.state==='UNPAID'&&b.deadline<=now()))refreshBookings()
 },2000)
 function route(){
   modal.close();sport='全部';only=false
@@ -286,10 +270,10 @@ document.onclick=async e=>{
   try{
     if(a==='slide'){slide=id;return draw()}
     if(a==='profile'||a==='register'||a==='login'){
-      if(data.registered) return openBox(`<div class="body account"><div class="eyebrow">RALLY MEMBER</div><h2>${esc(data.name)}</h2><p>共 ${data.bookings.length} 个预约 · 近 31 天已签到 ${data.days.length} 天</p>${btn('退出登录','logout')}</div>`)
+      if(data.registered) return openBox(`<div class="body account"><div class="eyebrow">RALLY MEMBER</div><h2>${esc(data.name)}</h2><p>共 ${data.bookings.length} 个订单 · 近 31 天已签到 ${data.days.length} 天</p>${btn('退出登录','logout')}</div>`)
       const reg=a==='register'
       return openBox(`<form class="body account"><div class="eyebrow">RALLY SPORTS CLUB</div><h2>${reg?'创建运动账号':'欢迎回来'}</h2>
-        <p>${reg?'注册后保留本次体验的预约和动态。':'使用手机号和密码登录，继续你的运动计划。'}</p>
+        <p>${reg?'注册后保留本次体验的订单和动态。':'使用手机号和密码登录，继续你的运动计划。'}</p>
         ${reg?'<input name="name" placeholder="昵称" aria-label="昵称" required maxlength="16">':''}
         <input name="phone" type="tel" placeholder="手机号" aria-label="手机号" required pattern="1[3-9][0-9]{9}" maxlength="11" autocomplete="username">
         <input type="password" name="password" required minlength="8" maxlength="64" placeholder="密码，至少 8 位" aria-label="密码" autocomplete="${reg?'new-password':'current-password'}">
@@ -302,7 +286,7 @@ document.onclick=async e=>{
     if(a==='sport'){sport=el.textContent;return draw()}
     if(a==='detail'){modal.dataset.lesson=id;return detail(id)}
     if(a==='venue'){
-      const v=venue(id)
+      const v=await api('venues/'+id)
       return openBox(img(v.photo)+`<div class="body"><h2>${esc(v.name)}</h2><p>${esc(v.address)} · ${distance(v).toFixed(1)} km</p>${data.lessons.filter(l=>l.venueId===id).map(l=>btn(esc(l.title)+' · '+time(l.starts),'detail',l.id)).join('')}</div>`)
     }
     if(a==='locate')return openBox(`<div class="body"><h2>上海 · 选择出发点</h2><p>附近场馆按直线距离排序</p>${['人民广场','徐汇滨江','陆家嘴','北外滩'].map((s,i)=>btn(s,'point',i)).join('')}</div>`)
@@ -339,24 +323,24 @@ document.onclick=async e=>{
       try {
         const ticket=await api('reserve/'+id,true)
         if(ticket){
-          toast(ticket.status==='RESERVED'?'已预扣名额，正在确认预约':'正在处理候补申请')
+          toast('已预扣名额，正在创建订单')
           let status='PENDING'
           for(let i=0;i<20 && status==='PENDING';i++){
             await new Promise(resolve=>setTimeout(resolve,Math.min(150+i*100,1000)))
             status=(await api('reserve/result/'+ticket.requestId)).status
           }
-          if(status==='PENDING')throw Error('申请处理中，请稍后在我的预约查看')
-          if(status!=='BOOKED')throw Error(status==='CLOSED'?'课程已开始':'与已有课程时间冲突')
+          if(status==='PENDING')throw Error('订单处理中，请稍后在我的订单查看')
+          if(status!=='BOOKED')throw Error(status==='CLOSED'?'课程已开始':'名额已售罄')
         }
       }
       catch(err){await load();throw err}
     }
-    if(a==='cancel'||a==='confirm')await api('bookings/'+id+'/'+a,true)
+    if(a==='cancel'||a==='pay')await api('bookings/'+id+'/'+a,true)
     modal.close()
     await load()
     if(a==='reserve'){modal.dataset.lesson=id;return detail(id)}
-    const success=data.bookings.some(b=>b.id===id&&b.state==='CONFIRMED')
-    toast(({confirm:success?'预约已确认':'名额已过期，请重新预约',cancel:'预约已取消',punch:'今天也动起来了！',publish:'动态已发布'})[a])
+    const success=data.bookings.some(b=>b.id===id&&b.state==='PAID')
+    toast(({pay:success?'模拟支付成功':'名额已过期，请重新预约',cancel:'订单已取消',punch:'今天也动起来了！',publish:'动态已发布'})[a])
   }catch(err){modal.close();toast(err.message)}
   finally{busy=false}
 }

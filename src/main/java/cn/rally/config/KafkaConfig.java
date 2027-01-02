@@ -26,17 +26,22 @@ public class KafkaConfig {
     @Bean
     KafkaAdmin.NewTopics rallyTopics() {
         return new KafkaAdmin.NewTopics(
-                TopicBuilder.name("rally-reserve").partitions(4).replicas(1).build(),
+                TopicBuilder.name("rally-order").partitions(4).replicas(1).build(),
                 TopicBuilder.name("rally-note").partitions(4).replicas(1).build(),
-                TopicBuilder.name("rally-expire").partitions(4).replicas(1).build());
+                TopicBuilder.name("rally-stock").partitions(4).replicas(1).build(),
+                TopicBuilder.name("rally-venue").partitions(4).replicas(1).build(),
+                TopicBuilder.name("rally-close").partitions(4).replicas(1).build());
     }
 
-    @KafkaListener(topics="rally-reserve")
-    public void reserve(String id) { reservations.consume(Long.parseLong(id)); }
+    @KafkaListener(topics="rally-order")
+    public void reserve(String message) { reservations.consume(message); }
 
     @KafkaListener(topics="rally-note")
     public void note(String id) { feed.invalidate(Long.parseLong(id)); }
 
-    @KafkaListener(topics="rally-expire")
+    @KafkaListener(topics="rally-close")
     public void expire(String id) { bookings.expire(Long.parseLong(id)); }
+
+    @KafkaListener(topics="rally-stock")
+    public void stock(String id) { reservations.invalidate(Long.parseLong(id)); }
 }

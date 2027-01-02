@@ -32,12 +32,12 @@ public class RedisRateLimiter {
 
     @Before(value="@annotation(rule)",argNames="rule")
     public void limit(JoinPoint point,RateLimit rule) {
-        if(rule.scope().isBlank() || rule.windowMs()<1 || rule.perUser()<1 || rule.perIp()<1)
+        if(rule.scope().isBlank() || rule.windowMs()<1 || rule.perUser()<1 || rule.perIp()<1 || rule.global()<1)
             throw new IllegalStateException("Invalid @RateLimit on "+point.getSignature());
         String prefix="rally:window:"+rule.scope()+":";
-        Long n=redis.execute(limit,List.of(prefix+"user:"+userId(point),prefix+"ip:"+request.getRemoteAddr()),
+        Long n=redis.execute(limit,List.of(prefix+"user:"+userId(point),prefix+"ip:"+request.getRemoteAddr(),prefix+"global"),
                 java.util.UUID.randomUUID().toString(),Integer.toString(rule.windowMs()),
-                Integer.toString(rule.perUser()),Integer.toString(rule.perIp()));
+                Integer.toString(rule.perUser()),Integer.toString(rule.perIp()),Integer.toString(rule.global()));
         if(n==null || n!=1) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"请稍后重试");
     }
 

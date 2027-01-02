@@ -1,5 +1,3 @@
 package cn.rally.enums;
 
-
-
-public enum ReservationStatus { HELD, WAITING, CONFIRMED, CANCELLED }
+public enum ReservationStatus { UNPAID, PAID, CLOSED }

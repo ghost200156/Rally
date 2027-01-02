@@ -43,9 +43,9 @@ class ApiContractTest {
                 """)).andExpect(status().isOk()).andReturn().getResponse().getCookie("rally");
         mvc.perform(get("/api/bookings").cookie(member)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].lesson_id").value(3))
-                .andExpect(jsonPath("$[0].position_no").value(0))
-                .andExpect(jsonPath("$[0].state").value("HELD"));
-        mvc.perform(post("/api/reserve/2").cookie(member).header("X-Rally","1"))
+                .andExpect(jsonPath("$[0].priceFen").value(3900))
+                .andExpect(jsonPath("$[0].state").value("UNPAID"));
+        mvc.perform(post("/api/reserve/6").cookie(member).header("X-Rally","1"))
                 .andExpect(status().isConflict());
     }
 }

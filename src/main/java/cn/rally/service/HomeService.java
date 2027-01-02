@@ -3,7 +3,7 @@ package cn.rally.service;
 import cn.rally.component.cache.VenueCache;
 import cn.rally.mapper.CourseMapper;
 import cn.rally.mapper.HomeMapper;
-import cn.rally.repository.ReservationRepository;
+
 import cn.rally.vo.HomeView;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -15,10 +15,10 @@ import org.springframework.web.server.ResponseStatusException;
 public class HomeService {
     private final HomeMapper mapper;
     private final CourseMapper lessons;
-    private final ReservationRepository reservations;
+    private final ReservationService reservations;
     private final Optional<VenueCache> cache;
 
-    public HomeService(HomeMapper mapper, CourseMapper lessons, ReservationRepository reservations, Optional<VenueCache> cache) {
+    public HomeService(HomeMapper mapper, CourseMapper lessons, ReservationService reservations, Optional<VenueCache> cache) {
         this.mapper=mapper;
         this.lessons=lessons;
         this.reservations=reservations;
@@ -33,6 +33,6 @@ public class HomeService {
         var venues=cache.map(c->c.venues(lng,lat)).orElseGet(mapper::venues);
         var profile=mapper.profile(user);
         return new HomeView(profile.registered(),user,profile.nickname(),today.toString(),days,
-                lessons.list(),venues,System.currentTimeMillis(),reservations.findByUser(user));
+                lessons.list(),venues,System.currentTimeMillis(),reservations.list(user));
     }
 }

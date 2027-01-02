@@ -26,7 +26,7 @@ public class SessionAdvice {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         var user=accounts.resolve(token);
         if(user.isPresent()) return user.get();
-        if(!request.getMethod().equals("GET") || request.getServletPath().equals("/api/updates"))
+        if(!request.getMethod().equals("GET"))
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"请刷新页面");
         String next=UUID.randomUUID().toString();
         long id=accounts.createGuest(next);
